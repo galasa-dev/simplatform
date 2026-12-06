@@ -7,9 +7,6 @@ package dev.galasa.simplatform.data;
 
 import java.math.BigDecimal;
 
-import dev.galasa.simplatform.application.Bank;
-import dev.galasa.simplatform.exceptions.InsufficientBalanceException;
-
 public class Account {
     private String     accountNumber;
     private String     sortCode;
@@ -25,13 +22,6 @@ public class Account {
         this.accountNumber = accountNumber;
         this.sortCode = sortCode;
         this.balance = balance;
-    }
-
-    public void creditAccount(double amount) throws InsufficientBalanceException {
-        if (amount < 0 && balance.doubleValue() < (amount * -1))
-            throw new InsufficientBalanceException("Account: " + accountNumber + "has insufficient funds");
-        this.balance = this.balance.add(BigDecimal.valueOf(amount));
-        new Bank().persistAccount(this);
     }
 
     public String getAccountNumber() {
