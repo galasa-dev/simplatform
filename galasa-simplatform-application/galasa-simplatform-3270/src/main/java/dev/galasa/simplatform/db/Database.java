@@ -130,7 +130,11 @@ public class Database {
             updateConn.commit();
             return true;
         } catch (SQLException se) {
-            updateConn.rollback();
+            try {
+                updateConn.rollback();
+            } catch (SQLException rollbackException) {
+                se.addSuppressed(rollbackException);
+            }
             throw se;
         }
     }

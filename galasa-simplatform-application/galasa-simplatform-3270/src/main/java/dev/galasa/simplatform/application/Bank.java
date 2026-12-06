@@ -107,7 +107,11 @@ public class Bank {
         changeBalances(account, balanceChange(account, amount));
     }
 
-    private String[] balanceChange(String account, double amount) {
+    private String[] balanceChange(String account, double amount) throws InsufficientBalanceException {
+        if (amount == Double.NEGATIVE_INFINITY) {
+            // No balance covers it, and BigDecimal cannot hold it
+            throw new InsufficientBalanceException("Account: " + account + "has insufficient funds");
+        }
         String value = BigDecimal.valueOf(amount).toPlainString();
         if (amount < 0) {
             return new String[] { TAKE_FROM_BALANCE, value, account, BigDecimal.valueOf(amount * -1).toPlainString() };
