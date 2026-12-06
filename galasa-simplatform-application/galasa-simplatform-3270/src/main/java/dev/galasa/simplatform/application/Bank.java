@@ -5,8 +5,10 @@
  */
 package dev.galasa.simplatform.application;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import dev.galasa.simplatform.data.Account;
@@ -18,6 +20,12 @@ import dev.galasa.simplatform.exceptions.InsufficientBalanceException;
 public class Bank {
     private Logger          log      = Logger.getLogger("Simplatform");
     private static Database database = null;
+
+    // The database works out the new balance and the overdraft check in one statement, so a
+    // concurrent update cannot be lost or slip past the check. The check compares doubles, as
+    // the Java check it replaces did, so an amount too large for a DECIMAL is refused.
+    private static final String ADD_TO_BALANCE    = "UPDATE ACCOUNTS SET BALANCE = BALANCE + CAST(? AS DECIMAL(31,16)) WHERE ACCOUNT_NUM = ?";
+    private static final String TAKE_FROM_BALANCE = ADD_TO_BALANCE + " AND BALANCE >= CAST(? AS DOUBLE)";
 
     public Bank() {
         if (database == null)
@@ -46,11 +54,11 @@ public class Bank {
     public void transferMoney(String sourceAccount, String targetAccount, double amount)
             throws AccountNotFoundException, InsufficientBalanceException {
         log.info("Transfering  " + amount + " from account: " + sourceAccount + " to account: " + targetAccount);
-        Account source = getAccount(sourceAccount);
-        Account target = getAccount(targetAccount);
+        getAccount(sourceAccount);
+        getAccount(targetAccount);
 
-        source.creditAccount(amount * -1);
-        target.creditAccount(amount);
+        changeBalances(amount < 0 ? targetAccount : sourceAccount,
+                balanceChange(sourceAccount, amount * -1), balanceChange(targetAccount, amount));
     }
 
     public boolean accountExists(String account) {
@@ -95,11 +103,26 @@ public class Bank {
     public void creditAccount(String account, double amount)
             throws InsufficientBalanceException, AccountNotFoundException {
         log.info("Crediting account: " + account + " with: " + amount);
-        getAccount(account).creditAccount(amount);
+        getAccount(account);
+        changeBalances(account, balanceChange(account, amount));
     }
 
-    public void persistAccount(Account account) {
-        database.execute("UPDATE ACCOUNTS SET SORT_CODE = ?, BALANCE = ? WHERE ACCOUNT_NUM = ?",account.getSortCode(),account.getBalance().toPlainString(),account.getAccountNumber());
+    private String[] balanceChange(String account, double amount) {
+        String value = BigDecimal.valueOf(amount).toPlainString();
+        if (amount < 0) {
+            return new String[] { TAKE_FROM_BALANCE, value, account, BigDecimal.valueOf(amount * -1).toPlainString() };
+        }
+        return new String[] { ADD_TO_BALANCE, value, account };
+    }
+
+    private void changeBalances(String debitedAccount, String[]... changes) throws InsufficientBalanceException {
+        try {
+            if (!database.executeAtomically(changes)) {
+                throw new InsufficientBalanceException("Account: " + debitedAccount + "has insufficient funds");
+            }
+        } catch (SQLException se) {
+            log.log(Level.SEVERE, "Balances not changed", se);
+        }
     }
 
 	public String getDatabaseException() {

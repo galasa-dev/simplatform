@@ -26,6 +26,7 @@ public class Database {
     private static final String TABLE_EXISTS  = "X0Y32";
 
     private Connection          conn          = null;
+    private Connection          updateConn    = null;
 
     private Logger              log;
 	private String exceptionMessage;
@@ -37,6 +38,8 @@ public class Database {
             conn = DriverManager.getConnection(connectionURL);
             conn.setAutoCommit(true);
             createTable();
+            updateConn = DriverManager.getConnection(connectionURL);
+            updateConn.setAutoCommit(false);
         } catch (SQLException e) {
             log.severe("Unable to connect to embedded DB - exit");
             System.exit(1);
@@ -105,6 +108,32 @@ public class Database {
         return sucess;
     }
 
+
+    /**
+     * Runs each statement, its SQL followed by its values, in one transaction on a connection
+     * no other thread uses, and commits only if every statement updated a row. Returns false,
+     * with nothing changed, when one did not.
+     */
+    public synchronized boolean executeAtomically(String[]... statements) throws SQLException {
+        try {
+            for (String[] statement : statements) {
+                try (PreparedStatement stmt = updateConn.prepareStatement(statement[0])) {
+                    for (int pos = 1; pos < statement.length; pos++) {
+                        stmt.setString(pos, statement[pos]);
+                    }
+                    if (stmt.executeUpdate() == 0) {
+                        updateConn.rollback();
+                        return false;
+                    }
+                }
+            }
+            updateConn.commit();
+            return true;
+        } catch (SQLException se) {
+            updateConn.rollback();
+            throw se;
+        }
+    }
 
     public ResultSet getExecutionResults(String sql, String... values){
         try{
